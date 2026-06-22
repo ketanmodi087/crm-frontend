@@ -1,0 +1,684 @@
+import React, { Component } from "react";
+import { Checkbox, Typography, Card, Grid, Button } from "@material-ui/core";
+import { Table } from 'antd';
+import BusinessIcon from '@material-ui/icons/Business';
+import AttachMoneyIcon from '@material-ui/icons/AttachMoney';
+import PersonIcon from '@material-ui/icons/Person';
+import { DropzoneArea } from 'material-ui-dropzone'
+import { ExcelReader } from './ExcelReader'
+import TableComponent from './TableComponent'
+import TextField from '@material-ui/core/TextField';
+import Autocomplete from '@material-ui/lab/Autocomplete';
+import ImportDialog from './ImportDialog';
+import ImportFixDialog from './ImportFixDialog';
+
+import * as actions from '../../../store/actions/index';
+import { connect } from "react-redux";
+import { compose } from 'redux';
+
+class UploadPeople extends Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            files: [],
+            uploadedRecords: [],
+            customFields: [],
+            selectedFields: [],
+            submitData: [],
+            fileName:"",
+            selectedAutocomplete:[],
+            samplefilelink: '',
+            validColsArr:[],
+            companyRecList:[],
+            wrongValues:[],
+            wrongRowKeys:[],
+            valueToFixArr: [],
+            columnToFix:"",
+
+            shouldOpenImportDialog: false,
+            minimizeImportDialog: false,
+            FullImportDialog: false,
+
+            shouldOpenImportFixDialog: false,
+            minimizeImportFixDialog: false,
+            FullImportFixDialog: false,
+
+            
+        };
+        // let grid_view = document.getElementsByClassName('ag-body-viewport');
+    }
+
+    componentDidMount() {
+        let params_customfield = { typeId: 2 }
+        this.props.customFieldList(this.props.apolloClient.client, params_customfield);
+
+        this.props.getCountryList(this.props.apolloClient.client);
+        this.props.getCompanyRecList(this.props.apolloClient.client);
+        this.props.getUserList(this.props.apolloClient.client);
+    }
+
+    componentWillReceiveProps(props) {
+        let companyRecList = [];
+        if (props.settingReducer.importDataFile.filename) {
+            this.setState({ fileName: props.settingReducer.importDataFile.filename });
+        }
+        
+        if (props.settingReducer.sampleImportFile.data) {
+            this.setState({ samplefilelink: props.settingReducer.sampleImportFile.data.message })
+            window.open(props.settingReducer.sampleImportFile.data.message, '__blank');
+        }
+
+        if (props.settingReducer.companyRecList.data)
+        {
+            companyRecList = props.settingReducer.companyRecList.data.data;
+            // this.setState({ companyRecList: props.settingReducer.companyRecList.data.data })
+            // console.log(props.settingReducer.companyRecList.data.data,'props.settingReducer.companyRecList.data.data');
+        }
+
+        if (props.settingReducer.contactCustomFieldList && props.settingReducer.contactCustomFieldList.data) {
+            var customFields = [];
+
+            props.settingReducer.contactCustomFieldList.data.map((field) => {
+                
+                if (field.fieldkey == "phones" || field.fieldkey ==  "websites" || field.fieldkey == "social" || field.fieldkey == "email") {
+                    field.options.map((option) => {
+                        customFields.push({ id: parseFloat(field.id), title: option.optionvalue, type: option.optionvalue, fieldtype: parseFloat(field.fieldtype.id), fieldOptions: field.options });
+                    });
+                } else if (field.fieldkey == "name"){
+                    customFields.push({ id: parseFloat(field.id), title: "First Name", type: "firstname", fieldtype: parseFloat(field.fieldtype.id), fieldOptions: field.options });
+                    customFields.push({ id: parseFloat(field.id), title: "Last Name", type: "lastname", fieldtype: parseFloat(field.fieldtype.id), fieldOptions: field.options });
+                } else {
+                    // if (field.id == 17){
+                    //      customFields.push({ id: parseFloat(field.id), 
+                    //                         title: field.fieldlabel, 
+                    //                         type: "", 
+                    //                         fieldtype: parseFloat(field.fieldtype.id), 
+                    //                         fieldOptions: companyRecList, 
+                    //     });    
+                    // }else 
+                    if (field.id == 20) {
+                        customFields.push({
+                            id: parseFloat(field.id),
+                            title: field.fieldlabel,
+                            type: "",
+                            fieldtype: parseFloat(field.fieldtype.id),
+                            fieldOptions: props.settingReducer.usersListArray.data ? props.settingReducer.usersListArray.data : [],
+                        });
+                    }else{
+                        customFields.push({ id: parseFloat(field.id), title: field.fieldlabel, type: "", fieldtype: parseFloat(field.fieldtype.id), fieldOptions: field.options });
+                    }
+                }
+            })
+
+            customFields.push({ id: 25, title: 'Street', type: "street", fieldtype: 1, fieldOptions: [] });
+            customFields.push({ id: 25, title: 'City', type: "city", fieldtype: 1, fieldOptions: [] });
+            customFields.push({ id: 25, title: 'State', type: "state", fieldtype: 1, fieldOptions: [] });
+            customFields.push({ id: 25, 
+                                title: 'Country', 
+                                type: "country", 
+                                fieldtype: 4, 
+                                fieldOptions: props.settingReducer.countryListGql.data ? props.settingReducer.countryListGql.data : [], 
+            });
+            customFields.push({ id: 25, title: 'Postal Code', type: "zipcode", fieldtype: 6, fieldOptions: [] });
+            customFields.push({ id: 0, title: 'Created At', type: "createdat", fieldtype: 8, fieldOptions: [] });
+            
+            this.setState({ customFields })
+        }
+    }
+
+
+    //---------------------------------------
+    openImportFixDialog = (fixValue, columnName) => {
+        this.setState({ shouldOpenImportFixDialog: true, valueToFixArr: fixValue, columnToFix: columnName });
+    };
+
+    handleImportFixDialogClose = () => {
+        this.setState({ shouldOpenImportFixDialog: false, FullImportFixDialog: false, minimizeImportFixDialog: false });
+    };
+
+    handleImportFixDialogMinimize = () => {
+        this.setState(oldStateminimizeImportFixDialog => ({ minimizeImportFixDialog: !oldStateminimizeImportFixDialog.minimizeImportFixDialog }));
+        this.setState({ FullImportFixDialog: false })
+    };
+
+    handleImportFixDialogFull = () => {
+        this.setState(oldStateFullImportFixDialog => ({ FullImportFixDialog: !oldStateFullImportFixDialog.FullImportFixDialog }));
+        this.setState({ minimizeImportFixDialog: false })
+    };
+
+    //----------------------------------------------
+    openImportDialog = () => {
+        this.setState({ shouldOpenImportDialog: true });
+    };
+
+    handleImportDialogClose = () => {
+        this.setState({ shouldOpenImportDialog: false, FullImportDialog: false, minimizeImportDialog: false });
+    };
+
+    handleImportDialogMinimize = () => {
+        this.setState(oldStateminimizeImportDialog => ({ minimizeImportDialog: !oldStateminimizeImportDialog.minimizeImportDialog }));
+        this.setState({ FullImportDialog: false })
+    };
+
+    handleImportDialogFull = () => {
+        this.setState(oldStateFullImportDialog => ({ FullImportDialog: !oldStateFullImportDialog.FullImportDialog }));
+        this.setState({ minimizeImportDialog: false })
+    };
+    //---------------------------------------------------------
+
+    downloadSampleFile = () => {
+        var req = { recordtypeid: 2 }
+        this.props.sampleFileExport(this.props.apolloClient.client, req);
+    }
+
+    backToImport = () => {
+        this.props.history.push('/settings/import-data/');
+    }
+
+    handleChange(files) {
+        if (files && files[0]) {
+            this.setState({
+                files: files[0]
+            }, function () {
+                var req = {
+                    record: 'contact',
+                    fileInput: files[0],
+                }
+                this.props.importDataFile(this.props.apolloClient.client, req);
+
+                ExcelReader(files[0]).then((data) => {
+                    this.setState({ uploadedRecords: data }, this.forceUpdate());
+
+                    let selectedFields = this.getNewColumnRowArray(data, false);
+                    // this.checkValidation(selectedFields);
+                    this.setState({ selectedFields });
+                }).catch((error) => {
+                });
+            })
+        }
+    }
+
+    checkValidation = (selectedFields) => {
+        // console.log(selectedFields,'selectedFields');
+        let validColsArr = [];
+        selectedFields.map((field)=>{
+            
+            if (field.fieldId == 20) { // owner
+                let options = [];
+                field.fieldOptions && field.fieldOptions.map((opt)=>{
+                    opt.name && options.push(opt.name);
+                })
+                field.fieldOptions = options;
+
+                validColsArr.push(field);
+            }
+            
+            if (field.fieldtype == 4 || field.fieldtype == 5 ){ //dropdown
+                if (field.fieldId == 19 || field.fieldId == '25' ){
+                    if (field.title == 'Country'){
+                        
+                        let options = [];
+                        field.fieldOptions && field.fieldOptions.map((opt) => {
+                            opt.name && options.push(opt.name);
+                        })
+                        field.fieldOptions = options;
+                        // console.log(field.fieldOptions, 'Country data');
+                    } 
+                    if (field.fieldId == 19){
+                        let options = [];
+                        field.fieldOptions && field.fieldOptions.map((opt) => {
+                            opt.name && options.push(opt.name);
+                        })
+                        field.fieldOptions = options;
+                        // console.log(field.fieldOptions, 'contact type data');
+                    }
+                }
+                else{
+                    let options = [];
+                    field.fieldOptions && field.fieldOptions.map((opt) => {
+                        opt.optionvalue && options.push(opt.optionvalue);
+                    })
+                    field.fieldOptions = options;               
+                }
+                if (field.fieldId != 17) {
+                    validColsArr.push(field);
+                }  
+            }
+
+            if (field.fieldtype == 8){ // Date
+                validColsArr.push(field);
+            }
+
+            if (field.fieldId == 1 || field.fieldtype == 3 || field.fieldtype == 6 || field.fieldtype == 7 || field.fieldId == 21 || field.fieldId == 23 || field.fieldId == 24) { // 1- name required//3- checkbox //6-7-  number //  21- email // 23-24- website
+                validColsArr.push(field);
+            }
+        })
+        let excelRows = this.state.uploadedRecords['rows'];
+        
+        let old_values = this.state.wrongValues;        
+        let wrongRowKeys = this.state.wrongRowKeys;
+        excelRows.map((row, key) => {
+            validColsArr.map((col)=>{
+                
+                old_values[col.table] = old_values[col.table] ? old_values[col.table] : [];
+                wrongRowKeys[col.table] = wrongRowKeys[col.table] ? wrongRowKeys[col.table] : [];
+                // console.log(wrongRowKeys,'wrongRowKeyswrongRowKeys');
+                
+                // if (field.fieldId == 1){
+                //     if (row[col.table] == undefined || row[col.table] == ""){
+                //         if (found == -1) {
+                //             if (old_values[col.table].indexOf(row[col.table]) == -1) {
+                //                 old_values[col.table].push(row[col.table]);
+                //             }
+                //         }
+                //     }
+                // }
+                
+                if (col.fieldtype == 4 || col.fieldtype == 5 || col.fieldId == 20 || col.fieldId == 25 )
+                {
+                    if (col.fieldOptions && col.fieldOptions.length > 0) {
+                        let found = col.fieldOptions.indexOf(row[col.table]);
+
+                        if (found == -1) {
+                            if (wrongRowKeys[col.table].indexOf(key) == -1){
+                                wrongRowKeys[col.table].push(key);
+                            }
+                            
+                            
+                            if (old_values[col.table].indexOf(row[col.table]) == -1) {
+                                old_values[col.table].push(row[col.table]);
+                            }
+                        }
+                    }    
+                } 
+                
+                if (col.fieldtype == 6 || col.fieldtype == 7) {//number
+                    if (typeof (row[col.table]) != 'number'){
+                        if (wrongRowKeys[col.table].indexOf(key) == -1) {
+                            wrongRowKeys[col.table].push(key);
+                        }
+                        
+
+                        if (old_values[col.table].indexOf(row[col.table]) == -1) {
+                            old_values[col.table].push(row[col.table]);
+                        }
+                    }
+                } 
+                
+                if (col.fieldtype == 3) { // checkbox
+                    if (typeof (row[col.table]) != 'boolean') {
+                        if (wrongRowKeys[col.table].indexOf(key) == -1) {
+                            wrongRowKeys[col.table].push(key);
+                        }
+
+                        if (old_values[col.table].indexOf(row[col.table]) == -1) {
+                            old_values[col.table].push(row[col.table]);
+                        }
+                    }
+                } 
+
+                if (col.fieldId == 21) { // email
+                    const re = /^(([^<>()\[\]\\.,;:\s@"]+(\.[^<>()\[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
+                    if (re.test(String(row[col.table]).toLowerCase()) == false){
+                        if (wrongRowKeys[col.table].indexOf(key) == -1) {
+                            wrongRowKeys[col.table].push(key);
+                        }
+
+                        if (old_values[col.table].indexOf(row[col.table]) == -1) {
+                            old_values[col.table].push(row[col.table]);
+                        }
+                    }
+                } 
+
+                if (col.fieldId == 23 || col.fieldId == 24) { // website
+                    var re = /(http(s)?:\\)?([\w-]+\.)+[\w-]+[.com|.in|.org]+(\[\?%&=]*)?/
+                    if (re.test(row[col.table]) == false) {
+                        if (wrongRowKeys[col.table].indexOf(key) == -1) {
+                            wrongRowKeys[col.table].push(key);
+                        }
+                        
+                        if (old_values[col.table].indexOf(row[col.table]) == -1) {
+                            old_values[col.table].push(row[col.table]);
+                        }
+                    }
+                }
+            })
+        });           
+
+        // console.log(wrongRowKeys,'wrongRowKeys');
+        
+        this.setState({ wrongValues: old_values, wrongRowKeys: wrongRowKeys});
+
+    }
+
+    findWithAttr = (array, attr, value) => {
+        for (var i = 0; i < array.length; i += 1) {
+            if (array[i][attr] == value) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    getNewColumnRowArray = (currentArray) => {
+        
+        let selectedFields = [];
+        let selectedAutocomplete = [];
+        
+        let customfields = this.state.customFields;
+        
+        currentArray['cols_arr'] && currentArray['cols_arr'].map((col) => {
+
+            let found = this.findWithAttr(customfields, 'title', col.field);
+            if (found != -1) {
+                selectedFields.push({ table: col.field, fieldId: customfields[found].id, fieldtype: customfields[found].fieldtype, fieldOptions: customfields[found].fieldOptions, title: customfields[found].title, type: customfields[found].type, isFix: false, ignore: false });
+                selectedAutocomplete.push({ name: col.field, value: customfields[found].title })
+            }
+            else{
+                selectedFields.push({ table: col.field, fieldId: "", title: "", type: "", isFix: false, ignore: true, fieldtype: 0, fieldOptions:[] });
+            }
+        })
+
+        return selectedFields;
+    }
+
+    OnScroll = () => {
+
+        var scrollTable = document.getElementsByClassName('ag-body-horizontal-scroll-viewport');
+
+        var div1 = document.getElementById("crm-container-import-modules");
+        div1.scrollLeft = scrollTable[0].scrollLeft;
+        scrollTable[0].scrollLeft = div1.scrollLeft;     
+
+    }
+
+    handleAutoChange = (event, values, tableField) => {
+        
+        let selectedFields = this.state.selectedFields;
+        let selectedAutocomplete = this.state.selectedAutocomplete;
+
+        if (values != "") {
+            
+            let field = this.findWithAttr(this.state.customFields, 'title', values);
+            
+            if ((field != -1)) {
+                let selectedField = this.state.customFields[field];
+                let tablefieldkey = this.findWithAttr(selectedFields, 'table', tableField);
+                // console.log(selectedField,'selectedField,selectedFieldselectedFieldselectedFieldselectedFieldselectedFieldselectedField');
+            
+                if (tablefieldkey == -1){
+                    selectedFields.push({ table: tableField, fieldId: selectedField.id, title: selectedField.title, type: selectedField.type, fieldtype: selectedField.fieldtype, isFix: false, ignore: false })
+                }else{  
+                    selectedFields[tablefieldkey].table = tableField;
+                    selectedFields[tablefieldkey].fieldId = selectedField.id;
+                    selectedFields[tablefieldkey].title = selectedField.title;
+                    selectedFields[tablefieldkey].fieldtype = selectedField.fieldtype;
+                    selectedFields[tablefieldkey].fieldOptions = selectedField.fieldOptions;
+                    selectedFields[tablefieldkey].type = selectedField.type;
+                    selectedFields[tablefieldkey].isFix = false;
+                    selectedFields[tablefieldkey].ignore = false;
+                }
+            }
+        }
+        else {
+            let tablefieldkey = this.findWithAttr(selectedFields, 'table', tableField);
+            if (tablefieldkey != -1) {
+                selectedFields[tablefieldkey].table = tableField;
+                selectedFields[tablefieldkey].fieldId = "";
+                selectedFields[tablefieldkey].title = "";
+                selectedFields[tablefieldkey].type = "";
+                selectedFields[tablefieldkey].fieldtype = "";
+                selectedFields[tablefieldkey].fieldOptions = [];
+                selectedFields[tablefieldkey].isFix = false;
+                selectedFields[tablefieldkey].ignore = true;
+            }
+        }
+        // this.checkValidation(selectedFields);
+        this.setState({ selectedFields });
+
+    }
+
+    // handleSubmitExcelData = () => {
+    //     let reqParams = {
+    //         record: 'contact',
+    //         filename: this.state.fileName,
+    //         columnmapdata: this.state.selectedFields
+    //     }
+    //     this.props.importExcelData(this.props.apolloClient.client, reqParams);
+
+    //     setTimeout(() => {
+    //         this.backToImport();
+    //     }, 4000);
+    // }
+    handleExlude = (event) => {
+        this.setState({ checkbox_exclude: event.target.checked });
+        let uploaded = [];
+        let columns = [];
+        let rows = [{}];
+        if (event.target.checked === false) {
+            this.state.originalData['cols_arr'].map((col, index) => {
+                columns.push({
+                    headerName: 'column' + (index + 1),
+                    field: col.field,
+                    width: 170
+                });
+                rows[0][col.field] = col.field;
+            });
+            uploaded['cols_arr'] = columns;
+            uploaded['rows'] = [...rows, ...this.state.originalData['rows']];
+            this.setState({ uploadedRecords: uploaded });
+        } else {
+            this.setState({ uploadedRecords: this.state.originalData });
+        }
+    }
+    render() {
+        
+        let { wrongValues, uploadedRecords, customFields, selectedFields, shouldOpenImportDialog, shouldOpenImportFixDialog } = this.state;
+        let autocompletefields = [];
+        // console.log(selectedFields,'selectedFieldsselectedFieldsselectedFields');
+        console.log(this.state.valueToFixArr, this.state.columnToFix);
+        
+        (uploadedRecords && uploadedRecords['cols_arr']) &&
+        uploadedRecords['cols_arr'].map((col) => {
+            let selectedFields = [];
+            let found = this.findWithAttr(customFields, 'title', col.field);
+            selectedFields = (found != -1) && customFields[found];
+            
+            if (wrongValues[col.field] != undefined && wrongValues[col.field].length > 0) {
+                // console.log(wrongValues[col.field], col.field);
+                autocompletefields.push(<div className="module">
+                    <Grid container>
+                        <Grid item md={8}>
+                            <Autocomplete
+                                freeSolo
+                                id="free-solo-2-demo"
+                                onInputChange={(event, values, tableField) => this.handleAutoChange(event, values, col.field)}
+                                disableClearable
+                                name={col.field}
+                                onChange={(event, values, tableField) => this.handleAutoChange(event, values, col.field)}
+                                // onBlur={(event, values, tableField) => this.handleAutoChange(event, selectedFields.title, col.field)}
+                                value={selectedFields.title}
+                                options={customFields.map((option) => option.title)}
+                                renderInput={(params) => (
+                                    <TextField
+                                        {...params}
+                                        label="Select Field"
+                                        margin="normal"
+                                        value={selectedFields.title}
+                                        InputProps={{ ...params.InputProps, type: 'search' }}
+                                    />
+                                )}
+                            />
+                        </Grid>
+                        <Grid item md={2}>
+                            <Button className={"import_fix_field_button"} onClick={(fixValue) => this.openImportFixDialog(wrongValues[col.field], col.field)}>Fix</Button>
+                        </Grid>
+                    </Grid>
+                </div>)
+            }else{
+                autocompletefields.push(<div className="module">
+                    <Grid container>
+                        <Grid item md={12}>
+                            <Autocomplete
+                                freeSolo
+                                id="free-solo-2-demo"
+                                onInputChange={(event, values, tableField) => this.handleAutoChange(event, values, col.field)}
+                                disableClearable
+                                name={col.field}
+                                onChange={(event, values, tableField) => this.handleAutoChange(event, values, col.field)}
+                                // onBlur={(event, values, tableField) => this.handleAutoChange(event, selectedFields.title, col.field)}
+                                value={selectedFields.title}
+                                options={customFields.map((option) => option.title)}
+                                renderInput={(params) => (
+                                    <TextField
+                                        {...params}
+                                        label="Select Field"
+                                        margin="normal"
+                                        value={selectedFields.title}
+                                        InputProps={{ ...params.InputProps, type: 'search' }}
+                                    />
+                                )}
+                            />
+                        </Grid>
+                    </Grid>
+                </div>)
+            }
+        })
+        return (
+            <React.Fragment>
+                <div className="v_scroll crm-custom-importdata-settings">
+                    <div className="mb-40">
+                        <Typography className="p-10" variant="h5" color="inherit">Import Contacts - {this.props.match.params.id}</Typography>
+                        <Typography className="text-hint p-10" variant="p">
+                            Import data into IDrive CRM from Google Contacts, CSV files, or Excel files.
+                        </Typography>
+                    </div>
+                    {(uploadedRecords['rows'] && uploadedRecords['rows'].length > 0 && this.state.fileName.length > 0) ?
+                        <Card className="p-20 mb-10 ">
+                            <Typography className="font-weight-500 p-10" variant="p" color="inherit">Step 3: Match your CSV fields to IDrive CRM fields</Typography>
+                            <br />
+                            <Typography className="text-hint p-10" variant="p" color="inherit">Here is a preview of your data file. Match the columns in your file to your IDrive CRM fields.</Typography>
+                            <Grid container spacing={2} className="mb-10 mt-30 import-buttons">
+                                <Grid item md={12}>
+                                    <Checkbox
+                                        checked={this.state.checkbox_exclude}
+                                        onChange={event => this.handleExlude(event)}
+                                        value="checkbox_exclude"
+                                        color="primary"
+                                    />
+                                    <label>Exclude the first row.</label>
+
+                                    {/* <Checkbox
+                                        checked={this.state.checkbox_ignore}
+                                        // onChange={event => this.handleIgnore(event, 'checkbox_ignore')}
+                                        value="checkbox_ignore"
+                                        color="primary"
+                                    />
+                                    <label>Ignore all unselected fields.</label> */}
+
+                                    {/* <Checkbox
+                                            checked={this.state.checkbox_reminder_email1}
+                                            onChange={event => this.handleCheckBoxChange(event, 'checkbox_reminder_email1')}
+                                            value="checkbox_reminder_email1"
+                                            color="primary"
+                                        />
+                                        <label>Manage matching records.</label> */}
+                                </Grid>
+                            </Grid>
+                            <Grid container spacing={2} className="mb-10 mt-30 import-buttons">
+                                {/* <Grid item md={12}>
+                                        <TableComponent data={uploadedRecords} />
+                                    </Grid> */}
+                                <div id="container" className="crm-container-import">
+                                    <div onScroll={this.OnScroll} id="crm-container-import-modules" className="crm-container-import-modules">
+                                        {autocompletefields}
+                                    </div>
+                                </div>
+                                <Grid item md={12} onScroll={this.OnScroll}>
+                                    <TableComponent data={uploadedRecords} />
+                                </Grid>
+                            </Grid>
+                            <Button color="primary" variant="contained" className="pull-right" onClick={this.openImportDialog}>Continue Import</Button>
+                        </Card>
+                        :
+                        <Card className="p-20 mb-10 ">
+                            <Typography className="font-weight-500 p-10" variant="p" color="inherit">Step 2: Choose your Excel file to import</Typography>
+                            <Grid container spacing={2} className="mb-10 mt-30 import-buttons">
+                                <Grid item md={8}>
+                                    {/* <ExcelReader files={this.state.files} /> */}
+                                    <DropzoneArea
+                                        filesLimit={1}
+                                        showPreviewsInDropzone={false}
+                                        acceptedFiles={[".csv, text/csv, .xlsx, .xls, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel, application/csv, text/x-csv, application/x-csv, text/comma-separated-values, text/x-comma-separated-values"]}
+                                        maxFileSize={5000000}
+                                        onChange={this.handleChange.bind(this)}
+                                    />
+                                </Grid>
+                                <Grid item md={4} className={'text-left'}>
+                                    <div><Typography className="font-weight-500 " variant="p" color="inherit">Need help formatting your Excel file?</Typography></div>
+                                    <div>
+                                        <Typography className="text-hint" variant="p">
+                                            Download our <a className="cursor_poiter default-template-link" onClick={this.downloadSampleFile}>pre-formatted Excel template</a> and follow the formatting for the best results.
+                                        </Typography>
+                                    </div>
+                                </Grid>
+                            </Grid>
+                            <Button onClick={this.backToImport} color="secondary" >Cancel</Button>
+                        </Card>
+                    }
+                </div>
+                
+                {shouldOpenImportDialog &&
+                (<ImportDialog
+                    handleClose={this.handleImportDialogClose}
+                    open={shouldOpenImportDialog}
+                    handleMinimize={this.handleImportDialogMinimize}
+                    handleFull={this.handleImportDialogFull}
+                    minimizeScreen={this.state.minimizeImportDialog}
+                    fullScreen={this.state.FullImportDialog}
+                    fullfilename={this.state.fileName}
+                    selectedFields={this.state.selectedFields}
+                    backToImport={this.backToImport}
+                />)}
+
+                {shouldOpenImportFixDialog &&
+                (<ImportFixDialog
+                    handleClose={this.handleImportFixDialogClose}
+                    open={shouldOpenImportFixDialog}
+                    handleMinimize={this.handleImportFixDialogMinimize}
+                    handleFull={this.handleImportFixDialogFull}
+                    minimizeScreen={this.state.minimizeImportFixDialog}
+                    fullScreen={this.state.FullImportFixDialog}
+                    valueToFixArr={this.state.valueToFixArr}
+                    columnToFix={this.state.columnToFix}
+                    wrongRowKeys={this.state.wrongRowKeys[this.state.columnToFix]}
+                    uploadedRecords={this.state.uploadedRecords}
+                />)}
+
+            </React.Fragment>
+        );
+    }
+}
+
+const mapStateToProps = state => {
+    return {
+        contactReducer: state.contactReducer,
+        settingReducer: state.settingReducer,
+        apolloClient: state.apolloClient
+    };
+};
+
+const mapDispatchToProps = dispatch => {
+    return {
+        customFieldList: (client, request) => { dispatch(actions.customFieldList(client, request)) },
+        getCountryList: (client) => { dispatch(actions.getCountryList(client)) },
+        getCompanyRecList: (client) => { dispatch(actions.getCompanyRecList(client)) },
+        getUserList: (client) => dispatch(actions.getUserList(client)),
+
+        importDataFile: (client, req) => { dispatch(actions.importDataFile(client, req)) },
+        importExcelData: (client, req) => { dispatch(actions.importExcelData(client, req)) },
+        sampleFileExport: (client, req) => { dispatch(actions.sampleFileExport(client, req)) },        
+    };
+};
+
+export default compose(connect(mapStateToProps, mapDispatchToProps))(UploadPeople);
